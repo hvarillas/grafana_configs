@@ -1,0 +1,150 @@
+loki.write "default" {
+    endpoint {
+        url = "<loki_host>/loki/api/v1/push"
+    }
+}
+
+loki.source.windowsevent "login_success" {
+    eventlog_name = "Security"
+    use_incoming_timestamp = true
+    xpath_query = "<QueryList>\n  <Query Id=\"0\" Path=\"Security\">\n    <Select Path=\"Security\">*[System[(EventID=4624)] and EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='3' or Data[@Name='LogonType']='7' or Data[@Name='LogonType']='10']]</Select>\n  </Query>\n</QueryList>"
+    forward_to = [loki.process.login_success_processing.receiver]
+}
+
+loki.process "login_success_processing" {
+    stage.json {
+        expressions = {
+            event_data = "event_data",
+            destination_host = "computer",
+            status_text = "keywords",
+        }
+    }
+
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='LogonType'>(?P<logon_type>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='TargetUserName'>(?P<user>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='TargetDomainName'>(?P<user_domain>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='IpAddress'>(?P<source_ip>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='WorkstationName'>(?P<source_hostname>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='AuthenticationPackageName'>(?P<auth_package>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='LogonProcessName'>(?P<logon_process>[^<]+)<.*"
+    }
+
+    stage.template {
+      source = "logon_type"
+      template = "{{ if eq .logon_type \"2\" }}Interactive{{ else if eq .logon_type \"3\" }}Network{{ else if eq .logon_type \"7\" }}Unlock{{ else if eq .logon_type \"10\" }}RemoteInteractive{{ else }}{{ .logon_type }}{{ end }}"
+    }
+
+    stage.replace {
+        expression = "Auditoría correcta"
+        source     = "status_text"
+        replace    = "success"
+    }
+
+    stage.labels {
+        values = {
+            destination_host = "destination_host",
+            status           = "status_text",
+            user             = "user",
+            user_domain      = "user_domain",
+            source_ip        = "source_ip",
+            source_hostname  = "source_hostname",
+            auth_package     = "auth_package",
+            logon_process    = "logon_process",
+            logon_type       = "logon_type",
+        }
+    }
+
+    stage.static_labels {
+        values = { job = "windows-logon-events" }
+    }
+
+    forward_to = [loki.write.default.receiver]
+}
+
+loki.source.windowsevent "login_failed" {
+    eventlog_name = "Security"
+    use_incoming_timestamp = true
+    xpath_query = "<QueryList>\n  <Query Id=\"0\" Path=\"Security\">\n    <Select Path=\"Security\">*[System[(EventID=4625)] and EventData[Data[@Name='LogonType']='2' or Data[@Name='LogonType']='3' or Data[@Name='LogonType']='7' or Data[@Name='LogonType']='10']]</Select>\n  </Query>\n</QueryList>"
+    forward_to = [loki.process.login_failed_processing.receiver]
+}
+
+loki.process "login_failed_processing" {
+    stage.json {
+        expressions = {
+            event_data = "event_data",
+            destination_host = "computer",
+            status_text = "keywords",
+        }
+    }
+
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='LogonType'>(?P<logon_type>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='TargetUserName'>(?P<user>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='TargetDomainName'>(?P<user_domain>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='IpAddress'>(?P<source_ip>[^<]+)<.*"
+    }
+    stage.regex {
+        source     = "event_data"
+        expression = ".*<Data Name='WorkstationName'>(?P<source_hostname>[^<]+)<.*"
+    }
+
+    stage.template {
+      source = "logon_type"
+      template = "{{ if eq .logon_type \"2\" }}Interactive{{ else if eq .logon_type \"3\" }}Network{{ else if eq .logon_type \"7\" }}Unlock{{ else if eq .logon_type \"10\" }}RemoteInteractive{{ else }}{{ .logon_type }}{{ end }}"
+    }
+
+    stage.replace {
+        expression = "Auditoría errónea"
+        source     = "status_text"
+        replace    = "failure"
+    }
+
+    stage.labels {
+        values = {
+            destination_host = "destination_host",
+            status           = "status_text",
+            user             = "user",
+            user_domain      = "user_domain",
+            source_ip        = "source_ip",
+            source_hostname  = "source_hostname",
+            logon_type       = "logon_type",
+        }
+    }
+
+    stage.static_labels {
+        values = { job = "windows-logon-events" }
+    }
+
+    forward_to = [loki.write.default.receiver]
+}
+
